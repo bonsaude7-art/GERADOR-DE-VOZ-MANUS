@@ -1,0 +1,432 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Gerador de Voz com IA</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js"></script>
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+        }
+        /* Estilo customizado para a barra de rolagem do textarea */
+        textarea::-webkit-scrollbar {
+            width: 8px;
+        }
+        textarea::-webkit-scrollbar-track {
+            background: #2d3748;
+        }
+        textarea::-webkit-scrollbar-thumb {
+            background-color: #4a5568;
+            border-radius: 10px;
+            border: 2px solid #2d3748;
+        }
+    </style>
+</head>
+<body class="bg-gray-900 text-white flex items-center justify-center min-h-screen p-4">
+
+    <div class="w-full max-w-2xl bg-gray-800 rounded-2xl shadow-2xl p-6 md:p-8 space-y-6 border border-gray-700">
+        <div class="text-center">
+            <h1 class="text-3xl md:text-4xl font-bold text-cyan-400">Gerador de Voz com IA</h1>
+            <p class="text-gray-400 mt-2">Converta textos de qualquer tamanho em áudio com vozes realistas.</p>
+        </div>
+
+        <div>
+            <label for="text-input" class="block mb-2 text-sm font-medium text-gray-300">Digite o texto aqui:</label>
+            <textarea id="text-input" rows="8" class="w-full p-4 bg-gray-700 border border-gray-600 rounded-lg focus:ring-2 focus:ring-cyan-500 focus:border-cyan-500 transition duration-200 resize-none" placeholder="Era uma vez, em uma terra muito distante..."></textarea>
+            <div id="char-counter" class="text-right text-sm text-gray-400 mt-1 pr-2">0 caracteres</div>
+        </div>
+
+        <div>
+            <label for="voice-select" class="block mb-2 text-sm font-medium text-gray-300">Escolha uma voz:</label>
+            <select id="voice-select" class="w-full p-3 bg-gray-700 border border-gray-600 rounded-lg focus:ring-2 focus:ring-cyan-500 focus:border-cyan-500 transition duration-200"></select>
+        </div>
+
+        <button id="generate-btn" class="w-full bg-cyan-600 hover:bg-cyan-700 text-white font-bold py-3 px-4 rounded-lg transition duration-300 ease-in-out transform hover:scale-105 flex items-center justify-center space-x-2 disabled:bg-gray-500 disabled:cursor-not-allowed">
+            <svg id="play-icon" xmlns="http://www.w3.org/2000/svg" width="20" height="20" fill="currentColor" class="bi bi-play-fill" viewBox="0 0 16 16">
+                <path d="m11.596 8.697-6.363 3.692c-.54.313-1.233-.066-1.233-.697V4.308c0-.63.692-1.01 1.233-.696l6.363 3.692a.802.802 0 0 1 0 1.393z"/>
+            </svg>
+            <span id="btn-text">Gerar Áudio</span>
+            <svg id="loading-spinner" class="animate-spin -ml-1 mr-3 h-5 w-5 text-white hidden" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+            </svg>
+        </button>
+
+        <div id="audio-output" class="hidden space-y-4">
+            <div class="text-center text-sm text-gray-400" id="generation-time"></div>
+            <audio id="audio-player" controls class="w-full"></audio>
+            <div class="flex space-x-4">
+                <a id="download-link-wav" href="#" download="audio.wav" class="text-center w-full bg-gray-600 hover:bg-gray-500 text-white font-medium py-2 px-4 rounded-lg transition duration-300">Baixar .WAV</a>
+                <a id="download-link-mp3" href="#" download="audio.mp3" class="text-center w-full bg-blue-600 hover:bg-blue-700 text-white font-medium py-2 px-4 rounded-lg transition duration-300">Baixar .MP3</a>
+            </div>
+        </div>
+        
+        <div id="error-message" class="hidden text-red-400 bg-red-900/50 p-3 rounded-lg text-center"></div>
+    </div>
+
+    <script>
+        // --- ELEMENTOS DO DOM ---
+        const textInput = document.getElementById("text-input");
+        const voiceSelect = document.getElementById("voice-select");
+        const generateBtn = document.getElementById("generate-btn");
+        const btnText = document.getElementById("btn-text");
+        const loadingSpinner = document.getElementById("loading-spinner");
+        const playIcon = document.getElementById("play-icon");
+        const audioOutput = document.getElementById("audio-output");
+        const audioPlayer = document.getElementById("audio-player");
+        const downloadLinkWav = document.getElementById("download-link-wav");
+        const downloadLinkMp3 = document.getElementById("download-link-mp3");
+        const errorMessage = document.getElementById("error-message");
+        const charCounter = document.getElementById("char-counter");
+        const generationTimeEl = document.getElementById("generation-time");
+
+        // --- CONFIGURAÇÃO DAS VOZES ---
+        const voices = [
+            { name: "Kore (Firme)", id: "Kore", gender: "Feminina" }, { name: "Puck (Animada)", id: "Puck", gender: "Masculina" }, { name: "Zephyr (Brilhante)", id: "Zephyr", gender: "Masculina" }, { name: "Charon (Informativa)", id: "Charon", gender: "Masculina" }, { name: "Fenrir (Excitável)", id: "Fenrir", gender: "Masculina" }, { name: "Leda (Jovem)", id: "Leda", gender: "Feminina" }, { name: "Orus (Firme)", id: "Orus", gender: "Masculina" }, { name: "Aoede (Arejada)", id: "Aoede", gender: "Feminina" }, { name: "Callirrhoe (Descontraída)", id: "Callirrhoe", gender: "Feminina" }, { name: "Enceladus (Sussurrada)", id: "Enceladus", gender: "Masculina" }, { name: "Iapetus (Clara)", id: "Iapetus", gender: "Masculina" }, { name: "Umbriel (Descontraída)", id: "Umbriel", gender: "Masculina" }, { name: "Algenib (Grave)", id: "Algenib", gender: "Masculina" }, { name: "Achernar (Suave)", id: "Achernar", gender: "Feminina" }, { name: "Gacrux (Madura)", id: "Gacrux", gender: "Feminina" }, { name: "Sadachbia (Vívida)", id: "Sadachbia", gender: "Feminina" }, { name: "Sulafat (Calorosa)", id: "Sulafat", gender: "Feminina" },
+        ];
+
+        // ===================================================================
+        // COLE SUAS CHAVES DE API DO GOOGLE AI STUDIO AQUI
+        // ===================================================================
+        const apiKeys = [
+            "AIzaSyB8ZSMgOYPaJu2QFQ_FVZ3pNxzpVK_hs84",
+            "AIzaSyAMZqnT5_jLc2ImLntwhALanHehBgDDZ1Q",
+            "AIzaSyD8AHhefMUr_0H5woGNV5LjhtsYLcQkTus"
+        ];
+        let currentApiKeyIndex = 0;
+        // ===================================================================
+
+        // --- FUNÇÕES AUXILIARES ---
+        function populateVoices() {
+            console.log("Populating voices...");
+            voiceSelect.innerHTML = ''; // Limpa opções existentes
+            if (voices.length === 0) {
+                console.warn("No voices defined in the 'voices' array.");
+                const option = document.createElement('option');
+                option.value = '';
+                option.textContent = 'Nenhuma voz disponível';
+                voiceSelect.appendChild(option);
+                voiceSelect.disabled = true;
+                generateBtn.disabled = true;
+                return;
+            }
+            voices.forEach(voice => {
+                const option = document.createElement('option');
+                option.value = voice.id;
+                option.textContent = `${voice.name} - ${voice.gender}`;
+                voiceSelect.appendChild(option);
+            });
+            voiceSelect.disabled = false;
+            generateBtn.disabled = false;
+            console.log(`Populated ${voices.length} voices.`);
+        }
+
+        function base64ToArrayBuffer(base64) {
+            const binaryString = window.atob(base64);
+            const len = binaryString.length;
+            const bytes = new Uint8Array(len);
+            for (let i = 0; i < len; i++) {
+                bytes[i] = binaryString.charCodeAt(i);
+            }
+            return bytes.buffer;
+        }
+
+        function pcmToWav(pcmData, sampleRate) {
+            console.log("Entering pcmToWav function.");
+            const numChannels = 1;
+            const bitsPerSample = 16;
+            const byteRate = sampleRate * numChannels * bitsPerSample / 8;
+            const blockAlign = numChannels * bitsPerSample / 8;
+            const dataSize = pcmData.length * 2;
+
+            const buffer = new ArrayBuffer(44 + dataSize);
+            const view = new DataView(buffer);
+
+            writeString(view, 0, 'RIFF');
+            view.setUint32(4, 36 + dataSize, true);
+            writeString(view, 8, 'WAVE');
+            view.setUint32(12, 16, true);
+            view.setUint16(20, 1, true);
+            view.setUint16(22, numChannels, true);
+            view.setUint32(24, sampleRate, true);
+            view.setUint32(28, byteRate, true);
+            view.setUint16(32, blockAlign, true);
+            view.setUint16(34, bitsPerSample, true);
+            writeString(view, 36, 'data');
+            view.setUint32(40, dataSize, true);
+
+            for (let i = 0; i < pcmData.length; i++) {
+                view.setInt16(44 + i * 2, pcmData[i], true);
+            }
+            console.log("Exiting pcmToWav function.");
+            return new Blob([view], { type: 'audio/wav' });
+        }
+
+        function writeString(view, offset, string) {
+            for (let i = 0; i < string.length; i++) {
+                view.setUint8(offset + i, string.charCodeAt(i));
+            }
+        }
+
+        function setUIState(isLoading, error = null, progressMessage = null) {
+            generateBtn.disabled = isLoading;
+            btnText.textContent = isLoading ? (progressMessage || 'Gerando...') : 'Gerar Áudio';
+            loadingSpinner.classList.toggle('hidden', !isLoading);
+            playIcon.classList.toggle('hidden', isLoading);
+
+            if (!isLoading) {
+                errorMessage.classList.toggle('hidden', !error);
+                audioOutput.classList.toggle('hidden', !!error);
+                if (error) {
+                    errorMessage.textContent = error;
+                }
+            } else {
+                errorMessage.classList.add('hidden');
+                audioOutput.classList.add('hidden');
+            }
+        }
+
+        function splitText(text, maxLength = 4500) {
+            console.log("Entering splitText function.");
+            const chunks = [];
+            let currentText = text.trim();
+
+            while (currentText.length > 0) {
+                if (currentText.length <= maxLength) {
+                    chunks.push(currentText);
+                    break;
+                }
+
+                let chunk = currentText.substring(0, maxLength);
+                let lastBreak = -1;
+                const sentenceEndings = ['.', '!', '?', '\n\n', '\n'];
+
+                for (const ending of sentenceEndings) {
+                    const index = chunk.lastIndexOf(ending);
+                    if (index > lastBreak) {
+                        lastBreak = index;
+                    }
+                }
+
+                if (lastBreak === -1) lastBreak = chunk.lastIndexOf(' ');
+                if (lastBreak === -1) lastBreak = maxLength - 1; // Fallback to splitting mid-word if no space or sentence ending
+
+                const actualChunk = currentText.substring(0, lastBreak + 1);
+                chunks.push(actualChunk.trim());
+                currentText = currentText.substring(lastBreak + 1).trim();
+            }
+            console.log(`Text split into ${chunks.length} chunks. Exiting splitText.`);
+            return chunks.filter(c => c.length > 0);
+        }
+
+        function updateCharCount() {
+            const currentLength = textInput.value.length;
+            charCounter.textContent = `${currentLength.toLocaleString('pt-BR')} caracteres`;
+        }
+
+        // --- CONVERSÃO PARA MP3 ---
+        async function wavToMp3(wavBlob, sampleRate) {
+            console.log("Entering wavToMp3 function.");
+            return new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = function(event) {
+                    console.log("FileReader loaded WAV data.");
+                    const wavData = new Int16Array(event.target.result);
+                    console.log(`WAV data length: ${wavData.length}`);
+                    const mp3encoder = new lamejs.Mp3Encoder(1, sampleRate, 128); // 1 canal, taxa de amostragem, 128kbps
+                    const mp3Data = [];
+                    const sampleBlockSize = 1152;
+
+                    // Processar em blocos para evitar sobrecarga de memória
+                    for (let i = 0; i < wavData.length; i += sampleBlockSize) {
+                        const sampleChunk = wavData.subarray(i, i + sampleBlockSize);
+                        const mp3buf = mp3encoder.encodeBuffer(sampleChunk);
+                        if (mp3buf.length > 0) {
+                            mp3Data.push(new Uint8Array(mp3buf)); // Store as Uint8Array to avoid issues with large arrays
+                        }
+                    }
+                    console.log(`Processed ${mp3Data.length} MP3 data chunks.`);
+
+                    const mp3buf = mp3encoder.flush();
+                    if (mp3buf.length > 0) {
+                        mp3Data.push(new Uint8Array(mp3buf));
+                    }
+
+                    const mp3Blob = new Blob(mp3Data, { type: 'audio/mp3' });
+                    console.log("Exiting wavToMp3 function (success).");
+                    resolve(mp3Blob);
+                };
+                reader.onerror = reject;
+                const pcmReader = new FileReader();
+                pcmReader.onload = (e) => {
+                     console.log("pcmReader loaded PCM data.");
+                     const arrayBuffer = e.target.result;
+                     const pcmData = new Int16Array(arrayBuffer.slice(44));
+                     const pcmBufferForMp3 = pcmData.buffer;
+                     reader.readAsArrayBuffer(new Blob([pcmBufferForMp3]));
+                }
+                pcmReader.readAsArrayBuffer(wavBlob);
+            });
+        }
+
+        // --- LÓGICA DE GERAÇÃO DE ÁUDIO ---
+        async function fetchAudioChunk(textChunk, voiceId) {
+            console.log("Entering fetchAudioChunk function.");
+            const validApiKeys = apiKeys.filter(key => key && key.trim() !== "");
+            if (validApiKeys.length === 0) throw new Error("Nenhuma chave de API válida foi fornecida.");
+
+            const maxRetriesPerKey = 4; // Aumentado para 4 tentativas
+            const failureReasons = []; 
+
+            for (let i = 0; i < validApiKeys.length; i++) {
+                const apiKey = validApiKeys[currentApiKeyIndex];
+                const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=${apiKey}`;
+                let lastKnownStatus = 'Erro de rede ou desconhecido';
+
+                for (let attempt = 0; attempt < maxRetriesPerKey; attempt++) {
+                    const startTime = performance.now();
+                    try {
+                        console.log(`Attempt ${attempt + 1} with API Key Index ${currentApiKeyIndex}.`);
+                        const payload = { contents: [{ parts: [{ text: textChunk }] }], generationConfig: { responseModalities: ["AUDIO"], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voiceId } } } }, model: "gemini-2.5-flash-preview-tts" };
+                        const response = await fetch(apiUrl, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+                        lastKnownStatus = `Status HTTP ${response.status}`;
+
+                        if (response.ok) {
+                            const result = await response.json();
+                            const part = result?.candidates?.[0]?.content?.parts?.[0];
+                            const audioData = part?.inlineData?.data;
+                            const mimeType = part?.inlineData?.mimeType;
+                            if (!audioData || !mimeType || !mimeType.startsWith("audio/")) throw new Error("Resposta da API inválida.");
+                            
+                            const endTime = performance.now();
+                            const duration = (endTime - startTime) / 1000;
+
+                            const sampleRateMatch = mimeType.match(/rate=(\d+)/);
+                            const sampleRate = sampleRateMatch ? parseInt(sampleRateMatch[1], 10) : 24000;
+                            const pcmBuffer = base64ToArrayBuffer(audioData);
+                            const pcmData = new Int16Array(pcmBuffer);
+                            console.log("Exiting fetchAudioChunk function (success).");
+                            return { pcmData, sampleRate, duration };
+                        }
+
+                        // *** LÓGICA DE RECUO EXPONENCIAL ***
+                        if (response.status === 429) {
+                            const delay = Math.pow(2, attempt) * 1000 + Math.random() * 1000; // Recuo + jitter
+                            console.warn(`Limite de taxa atingido (429). Tentando novamente em ${(delay / 1000).toFixed(1)}s...`);
+                            setUIState(true, null, `API ocupada. Tentando novamente em ${Math.round(delay/1000)}s...`);
+                            await new Promise(resolve => setTimeout(resolve, delay));
+                            continue; // Tenta novamente com a mesma chave
+                        }
+                        
+                        if (response.status === 401) {
+                            console.warn(`Chave ${currentApiKeyIndex + 1} inválida (401). Trocando de chave.`);
+                            break; // Para de tentar com esta chave
+                        }
+
+                        if (response.status >= 500) {
+                            console.warn(`Erro interno do servidor (${lastKnownStatus}). Tentando novamente...`);
+                            await new Promise(resolve => setTimeout(resolve, Math.pow(2, attempt) * 1000));
+                            continue;
+                        }
+                        
+                        const errorText = await response.text();
+                        throw new Error(`Erro HTTP ${response.status}: ${errorText || response.statusText}`);
+
+                    } catch (error) {
+                        console.error(`Erro de rede/execução com a chave ${currentApiKeyIndex + 1}, tentativa ${attempt + 1}:`, error.message);
+                        lastKnownStatus = error.message;
+                        if (attempt < maxRetriesPerKey - 1) {
+                            await new Promise(resolve => setTimeout(resolve, Math.pow(2, attempt) * 1000));
+                        } else {
+                            failureReasons.push(`Chave ${currentApiKeyIndex + 1}: ${lastKnownStatus}`);
+                            break; // Falhou após todas as tentativas com esta chave
+                        }
+                    }
+                }
+                currentApiKeyIndex = (currentApiKeyIndex + 1) % validApiKeys.length; // Próxima chave
+            }
+            console.error("All API keys failed. Exiting fetchAudioChunk.");
+            throw new Error(`Todas as chaves de API falharam após múltiplas tentativas. Razões: ${failureReasons.join('; ')}`);
+        }
+
+        async function generateAudio() {
+            console.log("Entering generateAudio function.");
+            setUIState(true, null, 'Gerando áudio...');
+            try {
+                const text = textInput.value.trim();
+                const voiceId = voiceSelect.value;
+
+                if (!text) {
+                    throw new Error("Por favor, digite algum texto para gerar o áudio.");
+                }
+                if (!voiceId) {
+                    throw new Error("Por favor, selecione uma voz.");
+                }
+
+                console.log(`Generating audio for text: "${text.substring(0, 50)}..." with voice: ${voiceId}`);
+                const chunks = splitText(text);
+                console.log(`Text split into ${chunks.length} chunks.`);
+
+                let combinedMp3Blobs = [];
+                let totalDuration = 0;
+
+                for (let i = 0; i < chunks.length; i++) {
+                    setUIState(true, null, `Processando parte ${i + 1} de ${chunks.length}...`);
+                    console.log(`Processing chunk ${i + 1}/${chunks.length}`);
+                    const { pcmData, sampleRate, duration } = await fetchAudioChunk(chunks[i], voiceId);
+                    totalDuration += duration;
+
+                    // Convert each PCM chunk to WAV and then to MP3 individually
+                    console.log(`Converting chunk ${i + 1} to WAV.`);
+                    const wavBlob = pcmToWav(pcmData, sampleRate);
+                    console.log(`Converting chunk ${i + 1} to MP3.`);
+                    const mp3Blob = await wavToMp3(wavBlob, sampleRate);
+                    combinedMp3Blobs.push(mp3Blob);
+                    console.log(`Chunk ${i + 1} processed and converted to MP3. Duration: ${duration.toFixed(2)}s`);
+                }
+
+                console.log("All chunks processed. Combining MP3 blobs...");
+                // Combine all MP3 blobs into a single Blob
+                const finalMp3Blob = new Blob(combinedMp3Blobs, { type: 'audio/mp3' });
+                const mp3Url = URL.createObjectURL(finalMp3Blob);
+                downloadLinkMp3.href = mp3Url;
+
+                // For playback, we can still use the first chunk's WAV or re-encode the combined MP3 to WAV if needed
+                // For simplicity, let's just use the combined MP3 for playback as well.
+                audioPlayer.src = mp3Url;
+                audioPlayer.load();
+                audioPlayer.play();
+
+                generationTimeEl.textContent = `Tempo de geração: ${totalDuration.toFixed(2)} segundos`;
+                setUIState(false);
+                audioOutput.classList.remove('hidden');
+                console.log("Audio generation complete! Exiting generateAudio.");
+
+            } catch (error) {
+                console.error("Error during audio generation:", error);
+                setUIState(false, `Erro ao gerar áudio: ${error.message}`);
+                console.log("Exiting generateAudio with error.");
+            }
+        }
+
+        // --- EVENT LISTENERS ---
+        document.addEventListener('DOMContentLoaded', () => {
+            console.log("DOM Content Loaded. Initializing...");
+            populateVoices();
+            updateCharCount();
+
+            textInput.addEventListener('input', updateCharCount);
+            generateBtn.addEventListener('click', generateAudio);
+            console.log("Event listeners attached.");
+        });
+
+    </script>
+</body>
+</html>
+
+
